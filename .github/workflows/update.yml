@@ -1,0 +1,44 @@
+name: Update prices
+
+on:
+  schedule:
+    # Fridays: tcgcsv.com publishes Thursday's archive on Thursday at 20:00 UTC.
+    - cron: '17 6 * * 5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency: update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: 7z i > /dev/null || (sudo apt-get update && sudo apt-get install -y p7zip-full)
+      - run: python3 -m unittest test_update
+      # Fails after saving the weeks before the problem, if there is one.
+      - id: prices
+        continue-on-error: true
+        run: python3 update.py data
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data
+          git diff --cached --quiet || (git commit -m "Prices of $(date -u +%F)" && git push)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: data
+      - id: pages
+        uses: actions/deploy-pages@v4
+      # So that GitHub sends its failure e-mail.
+      - if: steps.prices.outcome == 'failure'
+        run: exit 1
